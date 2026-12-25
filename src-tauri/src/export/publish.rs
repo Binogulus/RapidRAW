@@ -502,6 +502,8 @@ pub async fn get_publish_sync_status(
                 let output_path = dest_dir.join(&new_filename);
                 let output_path_str = output_path.to_string_lossy().to_string();
 
+                let export_xmp =
+                    crate::metadata::export_metadata::ExportXmp::from_metadata(&sidecar);
                 let current_fingerprint = export_records.fingerprint(
                     &source_path,
                     &js_adjustments,
@@ -509,6 +511,7 @@ pub async fn get_publish_sync_status(
                     &export_settings,
                     &app_settings,
                     is_raw,
+                    &export_xmp,
                 );
 
                 let manifest_entry = store
