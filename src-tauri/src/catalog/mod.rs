@@ -15,14 +15,12 @@ pub mod suggest;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 pub fn library_dir(app_handle: &AppHandle) -> Option<PathBuf> {
-    app_handle
-        .path()
-        .app_data_dir()
+    crate::portable_paths::app_data_dir(app_handle)
         .ok()
         .map(|dir| dir.join("library"))
 }

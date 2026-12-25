@@ -658,7 +658,7 @@ fn presets_stamp(settings: &AppSettings) -> Option<Stamp> {
     if !uses_presets {
         return None;
     }
-    let dir = crate::catalog::app()?.path().app_data_dir().ok()?;
+    let dir = crate::portable_paths::app_data_dir(crate::catalog::app()?).ok()?;
     Stamp::read(&dir.join("presets").join("presets.json"))
 }
 
