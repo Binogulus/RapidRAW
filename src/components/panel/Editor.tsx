@@ -14,6 +14,7 @@ import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
 
 import { getFitRenderSize, ImageDimensions, RenderSize, useImageRenderSize } from '../../hooks/useImageRenderSize';
+import { useResolvedTheme } from '../../hooks/useResolvedTheme';
 import {
   Adjustments,
   AiPatch,
@@ -62,6 +63,7 @@ import {
 } from '../../store/videoIntegration';
 import ViewerModePill from '../video/ViewerModePill';
 import { useAiMasking } from '../../hooks/useAiMasking';
+import { useMaskAnchoring } from '../../hooks/useMaskAnchoring';
 import { useEditorActions, withRotation } from '../../hooks/useEditorActions';
 import { clickZoomTarget, interpretWheel, movedBeyondClick } from '../../utils/canvasControls';
 import { getVisibleImageRegion } from '../../utils/previewResolution';
@@ -251,7 +253,7 @@ export default function Editor({
 
   const isAndroid = osPlatform === 'android';
 
-  const { handleGenerateAiMask, handleQuickErase, handleDirectPatch } = useAiMasking();
+  const { handleGenerateAiMask, handleStampSource } = useAiMasking();
   const { setAdjustments, toggleCompare, selectCompareMode, handleZoomChange } = useEditorActions();
 
   const [crop, setCrop] = useState<Crop | null>(null);
@@ -487,6 +489,9 @@ export default function Editor({
   const isCropping = activePanel === Panel.Crop;
   const isMasking = activePanel === Panel.Masks;
   const isAiEditing = activePanel === Panel.Ai;
+  const isMaskOverlayHidden = useEditorStore((s) => s.isMaskOverlayHidden) && isMasking;
+  const isExporting = activePanel === Panel.Export;
+  useMaskAnchoring(isMasking, isAiEditing);
   const isVideoPlaying = useVideoPlaying();
   const activeMaskContainer = isMasking
     ? adjustments.masks?.find((c: MaskContainer) => c.id === activeMaskContainerId)
@@ -523,10 +528,7 @@ export default function Editor({
     [selectedImage, adjustments.crop, adjustments.orientationSteps],
   );
 
-  const watermarkFitFrame = useWatermarkFitFrame(
-    programCanvas ? null : croppedDimensions,
-    isCropping || isMasking || isAiEditing,
-  );
+  const watermarkFitFrame = useWatermarkFitFrame(programCanvas ? null : croppedDimensions, !isExporting);
   const imageRenderSize = useImageRenderSize(imageContainerRef, programCanvas ?? croppedDimensions, watermarkFitFrame);
   const imageRenderSizeRef = useRef(imageRenderSize);
   imageRenderSizeRef.current = imageRenderSize;
@@ -1537,6 +1539,11 @@ export default function Editor({
           imageRenderSize.containerHeight / 2 - (imageRenderSize.offsetY + imgY * imageRenderSize.height) * scaleNew;
         const bounded = clampToBounds(posNewX, posNewY, scaleNew);
         applyTransform(bounded.x, bounded.y, bounded.scale);
+      } else if (containerResized) {
+        const bounded = clampToBounds(posOldX, posOldY, scaleOld);
+        if (bounded.x !== posOldX || bounded.y !== posOldY || bounded.scale !== scaleOld) {
+          applyTransform(bounded.x, bounded.y, bounded.scale);
+        }
       }
     }
 
@@ -1698,6 +1705,7 @@ export default function Editor({
 
   const handleLiveMaskPreview = useCallback(
     (maskDef: any) => {
+      if (isMaskOverlayHidden) return;
       let normalizedDef = maskDef;
       if (maskDef && !maskDef.adjustments) {
         normalizedDef = {
@@ -1708,7 +1716,7 @@ export default function Editor({
       }
       requestMaskOverlay(normalizedDef, useEditorStore.getState().adjustments, true);
     },
-    [requestMaskOverlay],
+    [isMaskOverlayHidden, requestMaskOverlay],
   );
 
   const handleSelectAiPatchContainer = useCallback(
@@ -1754,6 +1762,8 @@ export default function Editor({
   });
   const syncWgpuRef = useRef<() => void>(() => {});
 
+  const resolvedTheme = useResolvedTheme(appSettings?.theme);
+
   useEffect(() => {
     const rootStyle = getComputedStyle(document.documentElement);
     const bgPrimaryStr = rootStyle.getPropertyValue('--app-bg-primary') || 'rgb(24, 24, 24)';
@@ -1785,7 +1795,7 @@ export default function Editor({
     showOriginal,
     activeCompareView,
     splitPosition,
-    appSettings?.theme,
+    resolvedTheme,
     finalPreviewUrl,
     cutoutView,
   ]);
@@ -1803,7 +1813,7 @@ export default function Editor({
     showOriginal,
     activeCompareView,
     splitPosition,
-    appSettings?.theme,
+    resolvedTheme,
     finalPreviewUrl,
     imageRenderSize,
     cutoutView,
@@ -2130,7 +2140,10 @@ export default function Editor({
       }
     }
 
-    requestMaskOverlay(isVideoPlaying ? null : maskDefForOverlay, useEditorStore.getState().adjustments);
+    requestMaskOverlay(
+      isVideoPlaying || isMaskOverlayHidden ? null : maskDefForOverlay,
+      useEditorStore.getState().adjustments,
+    );
   }, [
     overlayTriggerHash,
     requestMaskOverlay,
@@ -2139,6 +2152,7 @@ export default function Editor({
     activeAiPatchContainerId,
     imageRenderSize,
     isVideoPlaying,
+    isMaskOverlayHidden,
   ]);
 
   useEffect(() => {
@@ -2867,8 +2881,7 @@ export default function Editor({
               onSelectAiPatchContainer={handleSelectAiPatchContainer}
               onSelectMaskContainer={handleSelectMaskContainer}
               onLiveMaskPreview={handleLiveMaskPreview}
-              onDirectPatch={handleDirectPatch}
-              onQuickErase={handleQuickErase}
+              onStampSource={handleStampSource}
               onSelectAiSubMask={handleSelectAiSubMask}
               onSelectMask={handleSelectMask}
               onStraighten={handleStraighten}
@@ -2913,7 +2926,7 @@ export default function Editor({
           imageRenderSize={imageRenderSize}
           subscribeViewTransform={subscribeViewTransform}
           containerRef={imageContainerRef}
-          hidden={isCropping || isMasking || isAiEditing || showOriginal || activeCompareView !== 'off'}
+          hidden={!isExporting || showOriginal || activeCompareView !== 'off'}
         />
         <SpeedEditOverlay />
         <ViewerModePill />
